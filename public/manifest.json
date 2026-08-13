@@ -1,0 +1,17 @@
+{
+  "name": "Rum Planner",
+  "short_name": "Planner",
+  "description": "A Nordic-inspired minimal weekly planner.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F3EF",
+  "theme_color": "#F5F3EF",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
