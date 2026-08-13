@@ -371,7 +371,7 @@ function App() {
     <div className="h-screen overflow-hidden bg-surface font-body-md text-on-surface flex flex-col">
       <Header activeTab={activeTab} setActiveTab={setActiveTab} profile={profile} onSignOut={handleSignOut} />
 
-      <main key={activeTab} className="flex-1 pt-16 pb-20 md:pb-0 flex flex-col animate-fade-in">
+      <main key={activeTab} className={`flex-1 pt-16 pb-4 md:pb-0 flex flex-col animate-fade-in ${activeTab === 'weekly-planner' ? 'overflow-y-auto' : 'overflow-hidden'}`}>
         {activeTab === 'weekly-planner' && (
           <>
             {/* Header / Context */}

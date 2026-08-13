@@ -348,10 +348,10 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
   const todayString = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
-    <div className="flex-1 flex flex-col pt-stack-lg px-container-margin pb-stack-lg max-w-5xl mx-auto w-full">
+    <div className="flex-1 min-h-0 flex flex-col pt-stack-lg px-container-margin pb-4 md:pb-stack-lg max-w-5xl mx-auto w-full relative">
 
       {/* Header Area */}
-      <div className="flex justify-between items-start mb-stack-lg">
+      <div className="flex justify-between items-end mb-stack-lg">
         <div>
           <h1 className="font-headline-lg text-headline-lg text-ink">Time as Material</h1>
           <p className="font-body-md text-on-surface-variant mt-2">{todayString}. Shape the day.</p>
@@ -369,8 +369,7 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
       {/* Calendar Card */}
       <div
         ref={scrollRef}
-        className="bg-surface-container-lowest rounded-md shadow-[0_4px_12px_rgba(28,28,26,0.04)] border border-border-hairline p-stack-lg relative overflow-y-auto max-h-[65vh]"
-        style={{ touchAction: 'none' }}
+        className="flex-1 min-h-0 bg-surface-container-lowest rounded-md shadow-[0_4px_12px_rgba(28,28,26,0.04)] border border-border-hairline p-stack-lg relative overflow-y-auto"
       >
 
         {/* Background Grid & Labels */}
@@ -589,7 +588,7 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
       {isMobile && !isAdding && (
         <button
           onClick={handleOpenAdd}
-          className="md:hidden fixed bottom-24 right-4 w-14 h-14 bg-primary text-surface rounded-full shadow-lg flex items-center justify-center z-50 hover:bg-primary/90 transition-all active:scale-95"
+          className="md:hidden absolute bottom-0 right-4 w-14 h-14 bg-primary text-surface rounded-xl shadow-lg flex items-center justify-center z-50 hover:bg-primary/90 transition-all active:scale-95"
         >
           <span className="material-symbols-outlined text-3xl">add</span>
         </button>
