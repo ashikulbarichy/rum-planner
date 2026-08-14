@@ -43,7 +43,7 @@ function App() {
   const [weeksData, setWeeksData] = useState({});
   const [somedayTasks, setSomedayTasks] = useState([]);
   const [dailyBlocks, setDailyBlocks] = useState([]);
-  const [profile, setProfile] = useState({ name: "Rum planner", avatarUrl: "" });
+  const [profile, setProfile] = useState({ name: "Rum planner", avatarUrl: "", timeZone: "" });
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -74,7 +74,11 @@ function App() {
           .single();
         
         if (profileData) {
-          setProfile({ name: profileData.full_name || "Rum planner", avatarUrl: profileData.avatar_url || "" });
+          setProfile({ 
+            name: profileData.full_name || "Rum planner", 
+            avatarUrl: profileData.avatar_url || "",
+            timeZone: profileData.timezone || localStorage.getItem('planner_timezone') || ""
+          });
         }
 
         // Fetch someday tasks
@@ -89,7 +93,18 @@ function App() {
         }
 
         // Fetch daily blocks (today's only to emulate old behavior)
-        const todayStr = new Date().toISOString().split('T')[0];
+        const tz = profileData?.timezone || localStorage.getItem('planner_timezone');
+        const todayStr = tz 
+          ? new Date().toLocaleDateString('en-CA', { timeZone: tz }) 
+          : new Date().toLocaleDateString('en-CA');
+
+        // Automatically wipe database of any records before today in the user's timezone
+        await supabase
+          .from('daily_blocks')
+          .delete()
+          .eq('user_id', session.user.id)
+          .lt('date', todayStr);
+
         const { data: dailyData } = await supabase
           .from('daily_blocks')
           .select('*')
@@ -97,8 +112,33 @@ function App() {
           .eq('date', todayStr);
         
         if (dailyData) {
+          // Detect and permanently delete any duplicates caused by previous bugs
+          const uniqueBlocks = [];
+          const duplicateIds = [];
+          
+          dailyData.forEach(b => {
+             const isDup = uniqueBlocks.find(ub => 
+                ub.title === b.title && 
+                ub.start_h === b.start_h && 
+                ub.start_m === b.start_m && 
+                ub.end_h === b.end_h && 
+                ub.end_m === b.end_m
+             );
+             if (isDup) {
+               duplicateIds.push(b.id);
+             } else {
+               uniqueBlocks.push(b);
+             }
+          });
+
+          if (duplicateIds.length > 0) {
+             for (const dupId of duplicateIds) {
+               await supabase.from('daily_blocks').delete().eq('id', dupId);
+             }
+          }
+
           // Map snake_case to camelCase
-          const formattedBlocks = dailyData.map(b => ({
+          const formattedBlocks = uniqueBlocks.map(b => ({
             id: b.id,
             title: b.title,
             startH: b.start_h,
@@ -290,10 +330,13 @@ function App() {
   };
   
   // Daily Blocks Sync
-  const handleSetDailyBlocks = async (newBlocksOrUpdater) => {
+  const handleSetDailyBlocks = async (newBlocksOrUpdater, skipSync = false) => {
     if (!session?.user) return;
     
-    const todayStr = new Date().toISOString().split('T')[0];
+    const tz = profile.timeZone || localStorage.getItem('planner_timezone');
+    const todayStr = tz 
+      ? new Date().toLocaleDateString('en-CA', { timeZone: tz }) 
+      : new Date().toLocaleDateString('en-CA');
     
     setDailyBlocks(prevBlocks => {
       const newBlocks = typeof newBlocksOrUpdater === 'function' 
@@ -301,40 +344,45 @@ function App() {
         : newBlocksOrUpdater;
 
       // Async sync
-      (async () => {
-        try {
-          // Find deleted blocks
-          const newIds = newBlocks.map(b => b.id);
-          const deletedBlocks = prevBlocks.filter(b => !newIds.includes(b.id));
-          
-          for (const block of deletedBlocks) {
-            if (typeof block.id === 'string' && block.id.length > 20) {
-               await supabase.from('daily_blocks').delete().eq('id', block.id);
-            }
-          }
-
-          for (const block of newBlocks) {
-            const payload = {
-              user_id: session.user.id,
-              date: todayStr,
-              title: block.title,
-              start_h: block.startH,
-              start_m: block.startM,
-              end_h: block.endH,
-              end_m: block.endM,
-              completed: block.completed || false
-            };
+      if (!skipSync) {
+        (async () => {
+          try {
+            // Find deleted blocks
+            const newIds = newBlocks.map(b => b.id);
+            const deletedBlocks = prevBlocks.filter(b => !newIds.includes(b.id));
             
-            if (typeof block.id === 'string' && block.id.length > 20) {
-               payload.id = block.id;
+            for (const block of deletedBlocks) {
+              if (typeof block.id === 'string' && block.id.length > 20) {
+                 await supabase.from('daily_blocks').delete().eq('id', block.id);
+              }
             }
 
-            await supabase.from('daily_blocks').upsert(payload, { onConflict: 'id' }).select().single();
+            const payloads = newBlocks.map(block => {
+              const payload = {
+                user_id: session.user.id,
+                date: todayStr,
+                title: block.title,
+                start_h: block.startH,
+                start_m: block.startM,
+                end_h: block.endH,
+                end_m: block.endM,
+                completed: block.completed || false
+              };
+              
+              if (typeof block.id === 'string' && block.id.length > 20) {
+                 payload.id = block.id;
+              }
+              return payload;
+            });
+
+            if (payloads.length > 0) {
+              await supabase.from('daily_blocks').upsert(payloads, { onConflict: 'id' });
+            }
+          } catch (e) {
+            console.error(e);
           }
-        } catch (e) {
-          console.error(e);
-        }
-      })();
+        })();
+      }
 
       return newBlocks;
     });
@@ -343,10 +391,12 @@ function App() {
   const handleUpdateProfile = async (newProfile) => {
     if (!session?.user) return;
     setProfile(newProfile);
+    localStorage.setItem('planner_timezone', newProfile.timeZone || "");
     await supabase.from('profiles').upsert({
       id: session.user.id,
       full_name: newProfile.name,
-      avatar_url: newProfile.avatarUrl
+      avatar_url: newProfile.avatarUrl,
+      timezone: newProfile.timeZone || ""
     });
   };
 
@@ -430,7 +480,7 @@ function App() {
         )}
 
         {activeTab === 'time-block' && (
-          <TimeBlockView blocks={dailyBlocks} setBlocks={handleSetDailyBlocks} />
+          <TimeBlockView blocks={dailyBlocks} setBlocks={handleSetDailyBlocks} timeZone={profile.timeZone} />
         )}
 
         {activeTab === 'settings' && (

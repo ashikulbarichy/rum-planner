@@ -4,12 +4,34 @@ import { supabase } from '../lib/supabase';
 function SettingsView({ profile, setProfile, onSignOut, userId }) {
   const [name, setName] = useState(profile?.name || '');
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl || '');
+  const [timeZone, setTimeZone] = useState(profile?.timeZone || '');
   const [showSavedMsg, setShowSavedMsg] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
+  const defaultTimezones = [
+    { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' },
+    { value: 'America/Denver', label: 'Mountain Time (MT)' },
+    { value: 'America/Chicago', label: 'Central Time (CT)' },
+    { value: 'America/New_York', label: 'Eastern Time (ET)' },
+    { value: 'Europe/London', label: 'London (GMT/BST)' },
+    { value: 'Europe/Paris', label: 'Central Europe (CET/CEST)' },
+    { value: 'Asia/Dubai', label: 'Dubai (GST)' },
+    { value: 'Asia/Kolkata', label: 'India (IST)' },
+    { value: 'Asia/Singapore', label: 'Singapore (SGT)' },
+    { value: 'Asia/Tokyo', label: 'Tokyo (JST)' },
+    { value: 'Australia/Sydney', label: 'Sydney (AEST/AEDT)' }
+  ];
+
+  const timezones = [
+    { value: '', label: 'Local Device Time (Default)' },
+    ...(typeof Intl !== 'undefined' && Intl.supportedValuesOf 
+      ? Intl.supportedValuesOf('timeZone').map(tz => ({ value: tz, label: tz.replace(/_/g, ' ') })) 
+      : defaultTimezones)
+  ];
+
   const handleSaveProfile = (e) => {
     e.preventDefault();
-    setProfile({ name, avatarUrl });
+    setProfile({ name, avatarUrl, timeZone });
     setShowSavedMsg(true);
     setTimeout(() => setShowSavedMsg(false), 3000);
   };
@@ -97,6 +119,24 @@ function SettingsView({ profile, setProfile, onSignOut, userId }) {
                 className="font-body-sm text-body-sm text-on-surface-variant file:cursor-pointer file:mr-4 file:py-1.5 file:px-4 file:rounded-md file:border-0 file:text-xs file:font-label-md file:bg-surface-alt file:text-ink hover:file:bg-surface-container transition-all cursor-pointer disabled:opacity-50"
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="font-label-md text-label-md text-on-surface-variant">
+              Fixed Web Timezone
+            </label>
+            <select
+              value={timeZone}
+              onChange={(e) => setTimeZone(e.target.value)}
+              className="px-3 py-2 bg-surface-bright border border-border-hairline rounded-md focus:outline-none focus:border-dusty-blue/80 focus:ring-1 focus:ring-dusty-blue/80 font-body-sm text-body-sm text-ink transition-all cursor-pointer"
+            >
+              {timezones.map((tz) => (
+                <option key={tz.value} value={tz.value}>
+                  {tz.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-on-surface-variant mt-1">Select a fixed timezone for the time blocker, or leave as default to use the device's local time.</p>
           </div>
 
           <div className="flex items-center gap-stack-md mt-2">

@@ -1,7 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
-const TimeBlockView = ({ blocks = [], setBlocks }) => {
+const generateUUID = () => {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+};
+
+const TimeBlockView = ({ blocks = [], setBlocks, timeZone }) => {
   // 06:00 to 23:00 -> 17 hours
   const startHour = 6;
   const endHour = 23;
@@ -10,16 +20,31 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
 
   const hours = Array.from({ length: totalHours + 1 }, (_, i) => startHour + i);
 
-  // Live system time
-  const [currentTime, setCurrentTime] = useState({ h: new Date().getHours(), m: new Date().getMinutes() });
+  // Live system time based on timezone
+  const getZonedTime = (tz) => {
+    const d = new Date();
+    if (!tz) return { h: d.getHours(), m: d.getMinutes() };
+    try {
+      const timeStr = d.toLocaleTimeString('en-US', { timeZone: tz, hour12: false, hour: '2-digit', minute: '2-digit' });
+      const [hStr, mStr] = timeStr.split(':');
+      let h = parseInt(hStr, 10);
+      const m = parseInt(mStr, 10);
+      if (h === 24) h = 0;
+      return { h, m };
+    } catch (e) {
+      return { h: d.getHours(), m: d.getMinutes() };
+    }
+  };
+
+  const [currentTime, setCurrentTime] = useState(getZonedTime(timeZone));
 
   useEffect(() => {
+    setCurrentTime(getZonedTime(timeZone));
     const timer = setInterval(() => {
-      const now = new Date();
-      setCurrentTime({ h: now.getHours(), m: now.getMinutes() });
+      setCurrentTime(getZonedTime(timeZone));
     }, 60000); // update every minute
     return () => clearInterval(timer);
-  }, []);
+  }, [timeZone]);
 
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   useEffect(() => {
@@ -30,13 +55,13 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
 
   const lastTapRef = useRef({});
   const scrollRef = useRef(null);
+  const isInlineClosingRef = useRef(false);
+  const isSavingRef = useRef(false);
 
   useEffect(() => {
     // Auto-center scroll on current time when component mounts
     if (scrollRef.current) {
-      const now = new Date();
-      const h = now.getHours();
-      const m = now.getMinutes();
+      const { h, m } = getZonedTime(timeZone);
 
       // Only auto-scroll if current time is within our grid boundaries (roughly)
       const adjustedH = Math.max(startHour, Math.min(h, endHour));
@@ -115,7 +140,7 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
 
         setBlocks(prev => prev.map(b => b.id === dragState.blockId ? {
           ...b, startH: newStartH, startM: newStartM, endH: newEndH, endM: newEndM
-        } : b));
+        } : b), true);
 
       } else if (resizeState.active) {
         const deltaY = e.clientY - resizeState.startY;
@@ -150,7 +175,7 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
 
         setBlocks(prev => prev.map(b => b.id === resizeState.blockId ? {
           ...b, endH: newEndH, endM: newEndM
-        } : b));
+        } : b), true);
       }
     };
 
@@ -159,10 +184,13 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
         if (!dragState.hasMoved) {
           const block = blocks.find(b => b.id === dragState.blockId);
           if (block) handleOpenEdit(block);
+        } else {
+          setBlocks(prev => [...prev], false);
         }
         setDragState(prev => ({ ...prev, active: false, blockId: null }));
       }
       if (resizeState.active) {
+        setBlocks(prev => [...prev], false);
         setResizeState(prev => ({ ...prev, active: false, blockId: null }));
       }
     };
@@ -195,20 +223,24 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
   };
 
   const handleInlineCancel = () => {
+    if (isInlineClosingRef.current) return;
+    isInlineClosingRef.current = true;
     setInlineAdding(prev => ({ ...prev, isClosing: true }));
     setTimeout(() => {
       setInlineAdding({ active: false, isClosing: false, startH: 6, startM: 0, title: '' });
+      isInlineClosingRef.current = false;
     }, 200);
   };
 
   const handleInlineSave = () => {
+    if (isInlineClosingRef.current) return;
     if (inlineAdding.title.trim()) {
       let endH = inlineAdding.startH + 1;
       let endM = inlineAdding.startM;
       if (endH > endHour || (endH === endHour && endM > 0)) { endH = endHour; endM = 0; }
 
       setBlocks(prev => [...prev, {
-        id: Date.now(),
+        id: generateUUID(),
         title: inlineAdding.title,
         startH: inlineAdding.startH,
         startM: inlineAdding.startM,
@@ -225,24 +257,27 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
   };
 
   const handleSave = () => {
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
     if (newTask.title.trim()) {
       if (editingBlockId) {
         setBlocks(prev => prev.map(b => b.id === editingBlockId ? { ...b, ...newTask } : b));
       } else {
-        setBlocks(prev => [...prev, { ...newTask, id: Date.now(), completed: false }]);
+        setBlocks(prev => [...prev, { ...newTask, id: generateUUID(), completed: false }]);
       }
     }
     setIsAdding(false);
     setEditingBlockId(null);
     setNewTask({ title: '', startH: 8, startM: 0, endH: 9, endM: 0 });
+    setTimeout(() => { isSavingRef.current = false; }, 300);
   };
 
   const handleDelete = () => {
     if (editingBlockId) {
       const idToRemove = editingBlockId;
-      setBlocks(prev => prev.map(b => b.id === idToRemove ? { ...b, isDeleting: true } : b));
+      setBlocks(prev => prev.map(b => b.id === idToRemove ? { ...b, isDeleting: true } : b), true);
       setTimeout(() => {
-        setBlocks(prev => prev.filter(b => b.id !== idToRemove));
+        setBlocks(prev => prev.filter(b => b.id !== idToRemove), false);
       }, 200);
     }
     setIsAdding(false);
@@ -252,9 +287,9 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
 
   const handleInlineDelete = (id, e) => {
     e.stopPropagation();
-    setBlocks(prev => prev.map(b => b.id === id ? { ...b, isDeleting: true } : b));
+    setBlocks(prev => prev.map(b => b.id === id ? { ...b, isDeleting: true } : b), true);
     setTimeout(() => {
-      setBlocks(prev => prev.filter(b => b.id !== id));
+      setBlocks(prev => prev.filter(b => b.id !== id), false);
     }, 200);
   };
 
@@ -345,7 +380,9 @@ const TimeBlockView = ({ blocks = [], setBlocks }) => {
     return duration * hourHeight;
   };
 
-  const todayString = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const todayString = timeZone 
+    ? new Date().toLocaleDateString('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long' })
+    : new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="flex-1 min-h-0 flex flex-col pt-stack-lg px-container-margin pb-4 md:pb-stack-lg max-w-5xl mx-auto w-full relative">
